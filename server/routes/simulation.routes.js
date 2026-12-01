@@ -4,6 +4,7 @@ import { one, transaction } from '../config/db.js';
 import { byId, conflict, endpoint, object, page, pagination, requireRow, text } from '../http.js';
 import { learner } from '../middleware/role.middleware.js';
 import { compatibility, parts } from '../controllers/simulation.controller.js';
+import { mountLabWorkspace } from './lab-workspace.js';
 
 const router = Router();
 const mode = z.enum(['assembly', 'disassembly']);
@@ -14,14 +15,15 @@ const build = object({
   placed.every(({ slot, part_id }) => Object.hasOwn(parts[slot], part_id)));
 const emptyBuild = { version: 1, parts: [] };
 const owned = (db, user, id, lock = '') => one(db,
-  `SELECT assembly_attempt_id, mode, status, build_state_json, compatibility_status,
+  `SELECT assembly_attempt_id, mode, status, workspace_key, build_state_json, compatibility_status,
     compatibility_report_json, started_at, updated_at, completed_at
     FROM assembly_attempts WHERE user_id = ? AND assembly_attempt_id = ? ${lock}`, [user, id]);
 
 router.get('/catalog', endpoint({}, () => ({ data: parts })));
 router.use('/attempts', learner);
+mountLabWorkspace(router, 'assembly');
 router.get('/attempts', endpoint({ query: pagination }, (req, { query }) => page(req.db, `
-  SELECT assembly_attempt_id, mode, status, compatibility_status, started_at, updated_at, completed_at
+  SELECT assembly_attempt_id, mode, status, workspace_key, compatibility_status, started_at, updated_at, completed_at
   FROM assembly_attempts WHERE user_id = ? ORDER BY updated_at DESC, assembly_attempt_id DESC`, [req.user.user_id], query)));
 router.post('/attempts', endpoint({
   status: 201, body: object({ mode, build_state: build.default(emptyBuild) }),
@@ -46,6 +48,7 @@ router.put('/attempts/:id', endpoint({
 }, async (req, { params, body }) => ({
   data: await transaction(req.db, async db => {
     const attempt = requireRow(await owned(db, req.user.user_id, params.id, 'FOR UPDATE'));
+    if (attempt.workspace_key) conflict('Save this attempt from its lab workspace.');
     if (attempt.status !== 'in_progress') conflict('Attempt is closed.');
     const result = compatibility(body.build_state);
     if (body.status === 'completed' && (attempt.mode === 'assembly'

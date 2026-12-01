@@ -9,7 +9,8 @@ router.use(learner);
 const publishedLesson = "l.status = 'published' AND m.status = 'published'";
 
 router.get('/', endpoint({}, async req => {
-  const [summary, nextLesson, assembly] = await Promise.all([
+  const userId = req.user.user_id;
+  const [summary, nextLesson, assembly, streak] = await Promise.all([
     one(req.db, `
       SELECT COUNT(*) AS lesson_count, COUNT(p.completed_at) AS completed_count
       FROM lessons l JOIN modules m USING (module_id)
@@ -24,12 +25,35 @@ router.get('/', endpoint({}, async req => {
     one(req.db, `
       SELECT assembly_attempt_id, mode, compatibility_status, updated_at FROM assembly_attempts
       WHERE user_id = ? AND status = 'in_progress' ORDER BY updated_at DESC, assembly_attempt_id DESC LIMIT 1`, [req.user.user_id]),
+    one(req.db, `
+      WITH activity_days AS (
+        SELECT DATE(completed_at) AS activity_day FROM lesson_progress
+        WHERE user_id = ? AND status = 'completed' AND completed_at IS NOT NULL
+        UNION
+        SELECT DATE(submitted_at) FROM quiz_attempts
+        WHERE user_id = ? AND submitted_at IS NOT NULL
+        UNION
+        SELECT DATE(completed_at) FROM assembly_attempts
+        WHERE user_id = ? AND status = 'completed' AND completed_at IS NOT NULL
+        UNION
+        SELECT DATE(completed_at) FROM troubleshooting_attempts
+        WHERE user_id = ? AND status = 'completed' AND completed_at IS NOT NULL
+      ), ranked_days AS (
+        SELECT DATEDIFF(UTC_DATE(), activity_day) AS days_ago,
+          ROW_NUMBER() OVER (ORDER BY activity_day DESC) AS day_number,
+          DATEDIFF(UTC_DATE(), MAX(activity_day) OVER ()) AS latest_days_ago
+        FROM activity_days WHERE activity_day <= UTC_DATE()
+      )
+      SELECT COUNT(*) AS streak_days FROM ranked_days
+      WHERE latest_days_ago <= 1 AND days_ago = latest_days_ago + day_number - 1`,
+    [userId, userId, userId, userId]),
   ]);
   const lesson_count = Number(summary.lesson_count);
   const completed_count = Number(summary.completed_count);
   return { data: {
     lesson_count, completed_count,
     completion_percent: lesson_count ? Math.round(100 * completed_count / lesson_count) : 0,
+    streak_days: Number(streak.streak_days),
     next_lesson: nextLesson ?? null, resumable_assembly: assembly ?? null,
   } };
 }));

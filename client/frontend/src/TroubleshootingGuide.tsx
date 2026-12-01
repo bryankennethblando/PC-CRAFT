@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { Heading } from "./ui"
+import { useResource } from "./api"
 import {
   guidedScenarios,
   coolerSteps,
@@ -9,6 +10,7 @@ import {
   evidenceResult,
   guideKey,
   restoreGuide,
+  scenarioExplanations,
   startGuide,
   type GuideAction,
   type DisplayState,
@@ -44,11 +46,16 @@ export function readGuide(userId: string, scenario: GuidedScenario) {
 export function ScenarioPicker({
   userId,
   choose,
+  persist,
 }: {
   userId: string
   choose: (id: ScenarioId) => void
+  persist: boolean
 }) {
   const ids: ScenarioId[] = ["TS-001", "TS-002", "TS-003", "TS-004", "TS-005"]
+  const attempts = useResource<
+    { status: string; workspace_key: string | null }[]
+  >(persist ? "/troubleshooting/attempts" : null, true)
   return (
     <main id="main" tabIndex={-1} className="wrap workspace lab-picker">
       <Heading
@@ -61,10 +68,18 @@ export function ScenarioPicker({
       <div className="lab-builds">
         {ids.map((id) => {
           const scenario = id === "TS-004" ? undefined : guidedScenarios[id]
-          const complete = scenario
-            ? readGuide(userId, scenario).stage === "complete"
-            : readEpsCompletion(userId, "basic") ||
-              readEpsCompletion(userId, "advanced")
+          const complete = persist
+            ? attempts.data?.some(
+                (attempt) =>
+                  attempt.status === "completed" &&
+                  (attempt.workspace_key === id ||
+                    (id === "TS-004" &&
+                      attempt.workspace_key?.startsWith("TS-004-")))
+              )
+            : scenario
+              ? readGuide(userId, scenario).stage === "complete"
+              : readEpsCompletion(userId, "basic") ||
+                readEpsCompletion(userId, "advanced")
           return (
             <article className="lab-build" key={id}>
               <div className="lab-build-copy">
@@ -86,7 +101,9 @@ export function ScenarioPicker({
         })}
       </div>
       <p className="lab-local">
-        Guided case progress stays in this browser tab.
+        {persist
+          ? "Reopen a case to continue from your saved progress."
+          : "Guided case progress stays in this browser tab."}
       </p>
     </main>
   )
@@ -109,6 +126,56 @@ const titles = {
   verify: "Verify the repair",
   complete: "Scenario complete",
 } as const
+
+export function ScenarioExplanation({
+  id,
+  verified,
+}: {
+  id: ScenarioId
+  verified: boolean
+}) {
+  if (!verified) return null
+  const scenario = id === "TS-004" ? undefined : guidedScenarios[id]
+  const explanation = scenarioExplanations[id]
+  const evidence =
+    scenario?.tests.map(({ label, result }) => `${label}. ${result}`) ??
+    scenarioExplanations["TS-004"].evidence
+  const result = scenario?.choices.verify.find(
+    ({ correct }) => correct
+  )?.feedback
+
+  return (
+    <section
+      className="lab-report lab-placement"
+      aria-label="Repair explanation"
+    >
+      <h2>Repair explanation</h2>
+      <h3>What happened</h3>
+      <p>{scenario?.intake ?? scenarioExplanations["TS-004"].symptoms}</p>
+      <h3>Root cause</h3>
+      <p>{explanation.cause}</p>
+      <h3>How to diagnose it</h3>
+      <ul>
+        {evidence.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      <h3>Repair steps</h3>
+      <ol className="lab-repair-steps">
+        {explanation.repair.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <h3>How to verify the repair</h3>
+      <p>{explanation.verification}</p>
+      {result && (
+        <p>
+          <strong>Verified result.</strong> {result}
+        </p>
+      )}
+    </section>
+  )
+}
 
 export function GuidePanel({
   scenario,
@@ -188,7 +255,7 @@ export function GuidePanel({
               </strong>
             </p>
             <p>{repairStep.instruction}</p>
-            {repairStep.id !== "paste" && (
+            {repairStep.id !== "paste" && repairStep.id !== "fan" && (
               <Button
                 disabled={busy}
                 onClick={() => act({ type: "cooler", step: repairStep.id })}
@@ -216,6 +283,7 @@ export function GuidePanel({
           {feedback}
         </p>
       </section>
+      <ScenarioExplanation id={scenario.id} verified={stage === "complete"} />
       {evidence.length > 0 && (
         <section className="lab-report" aria-label="Evidence log">
           <h3>Evidence log</h3>

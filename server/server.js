@@ -4,6 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { createPool, loadConfig } from './config/db.js';
 import { ApiError, endpoint } from './http.js';
+import { requirePrivacyConsent } from './privacy.js';
 import { authenticate } from './middleware/auth.middleware.js';
 import { errorHandler } from './middleware/errorHandler.middleware.js';
 import auth from './routes/auth.routes.js';
@@ -15,9 +16,10 @@ import troubleshooting from './routes/troubleshooting.routes.js';
 import feedback from './routes/feedback.routes.js';
 import admin from './routes/admin.routes.js';
 
-export function createApp(db, origin) {
+export function createApp(db, origin, trustProxyIp) {
   const app = express();
   app.disable('x-powered-by');
+  if (trustProxyIp) app.set('trust proxy', trustProxyIp);
   app.use(helmet(), cors({
     origin: (requestOrigin, done) => done(null, requestOrigin === origin),
     allowedHeaders: ['Content-Type', 'Authorization'],
@@ -41,7 +43,7 @@ export function createApp(db, origin) {
   }));
   app.use('/api/auth', auth);
   for (const [path, router] of Object.entries({ modules, quizzes, progress, simulation, troubleshooting, feedback, admin })) {
-    app.use(`/api/${path}`, authenticate, router);
+    app.use(`/api/${path}`, authenticate, requirePrivacyConsent, router);
   }
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'Resource not found.')));
   app.use(errorHandler);
@@ -51,7 +53,7 @@ export function createApp(db, origin) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = loadConfig();
   const pool = createPool(config.database);
-  const server = createApp(pool, config.origin).listen(config.port, config.host, () => {
+  const server = createApp(pool, config.origin, config.trustProxyIp).listen(config.port, config.host, () => {
     console.log(`PC-CRAFT API listening on http://${config.host}:${config.port}`);
   });
   const stop = () => {

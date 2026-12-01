@@ -298,3 +298,28 @@ ALTER TABLE quiz_choices
   ADD COLUMN status ENUM('draft','published','archived') NOT NULL DEFAULT 'published';
 
 INSERT INTO schema_migrations (version) VALUES ('002_curriculum');
+
+CREATE TABLE privacy_consents (
+  user_id BIGINT UNSIGNED NOT NULL,
+  notice_version VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  accepted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, notice_version),
+  CONSTRAINT fk_privacy_consents_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+INSERT INTO schema_migrations (version) VALUES ('003_privacy_consent');
+
+ALTER TABLE assembly_attempts
+  ADD COLUMN workspace_key VARCHAR(24) NULL,
+  ADD COLUMN workspace_state JSON NULL,
+  ADD COLUMN workspace_revision INT UNSIGNED NOT NULL DEFAULT 0,
+  ADD KEY ix_assembly_workspace (user_id, workspace_key, assembly_attempt_id);
+
+ALTER TABLE troubleshooting_attempts
+  MODIFY COLUMN scenario_id BIGINT UNSIGNED NULL,
+  ADD COLUMN workspace_key VARCHAR(24) NULL,
+  ADD COLUMN workspace_state JSON NULL,
+  ADD COLUMN workspace_revision INT UNSIGNED NOT NULL DEFAULT 0,
+  ADD KEY ix_trouble_workspace (user_id, workspace_key, attempt_id);
+
+INSERT INTO schema_migrations (version) VALUES ('004_lab_workspaces');

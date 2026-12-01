@@ -26,7 +26,7 @@ def sql(statement, error=None, database=DATABASE):
 
 
 migrations = [file.read_text() for file in sorted((ROOT / 'migrations').glob('*.sql'))]
-migration, curriculum, privacy = migrations
+migration, curriculum, privacy, lab = migrations
 assert '\n'.join(migrations) == (ROOT / 'schema.sql').read_text(), 'Schema snapshot differs from migrations'
 sql(f'CREATE DATABASE `{DATABASE}`', database=None)
 try:
@@ -47,6 +47,9 @@ try:
     assert sql('SELECT COUNT(*) FROM users') == '2'
     assert sql('SELECT COUNT(*) FROM privacy_consents') == '0'
     assert sql('SELECT version FROM schema_migrations ORDER BY version').splitlines()[-1] == '003_privacy_consent'
+    sql(lab)
+    assert sql('SELECT workspace_key, workspace_state, workspace_revision FROM assembly_attempts WHERE assembly_attempt_id=1') == 'NULL\tNULL\t0'
+    assert sql('SELECT scenario_id, workspace_key, workspace_revision FROM troubleshooting_attempts WHERE attempt_id=1') == '1\tNULL\t0'
     sql("INSERT INTO privacy_consents (user_id, notice_version) VALUES (1,'1'),(1,'2')")
     sql("INSERT INTO privacy_consents (user_id, notice_version) VALUES (1,'2')", 1062)
     sql("INSERT INTO privacy_consents (user_id, notice_version) VALUES (999,'1')", 1452)

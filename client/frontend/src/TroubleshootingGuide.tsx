@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react"
 import { Button } from "./components/ui/button"
 import { Heading } from "./ui"
+import { useResource } from "./api"
 import {
   guidedScenarios,
   coolerSteps,
@@ -45,11 +46,16 @@ export function readGuide(userId: string, scenario: GuidedScenario) {
 export function ScenarioPicker({
   userId,
   choose,
+  persist,
 }: {
   userId: string
   choose: (id: ScenarioId) => void
+  persist: boolean
 }) {
   const ids: ScenarioId[] = ["TS-001", "TS-002", "TS-003", "TS-004", "TS-005"]
+  const attempts = useResource<
+    { status: string; workspace_key: string | null }[]
+  >(persist ? "/troubleshooting/attempts" : null, true)
   return (
     <main id="main" tabIndex={-1} className="wrap workspace lab-picker">
       <Heading
@@ -62,10 +68,18 @@ export function ScenarioPicker({
       <div className="lab-builds">
         {ids.map((id) => {
           const scenario = id === "TS-004" ? undefined : guidedScenarios[id]
-          const complete = scenario
-            ? readGuide(userId, scenario).stage === "complete"
-            : readEpsCompletion(userId, "basic") ||
-              readEpsCompletion(userId, "advanced")
+          const complete = persist
+            ? attempts.data?.some(
+                (attempt) =>
+                  attempt.status === "completed" &&
+                  (attempt.workspace_key === id ||
+                    (id === "TS-004" &&
+                      attempt.workspace_key?.startsWith("TS-004-")))
+              )
+            : scenario
+              ? readGuide(userId, scenario).stage === "complete"
+              : readEpsCompletion(userId, "basic") ||
+                readEpsCompletion(userId, "advanced")
           return (
             <article className="lab-build" key={id}>
               <div className="lab-build-copy">
@@ -87,7 +101,9 @@ export function ScenarioPicker({
         })}
       </div>
       <p className="lab-local">
-        Guided case progress stays in this browser tab.
+        {persist
+          ? "Reopen a case to continue from your saved progress."
+          : "Guided case progress stays in this browser tab."}
       </p>
     </main>
   )

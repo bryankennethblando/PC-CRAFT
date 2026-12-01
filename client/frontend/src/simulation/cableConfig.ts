@@ -33,8 +33,9 @@ type Route = {
   from: CableAnchor
   to: CableAnchor
   wrongPins?: CableAnchor
+  sourcePark?: Point
   via: Point[]
-  unplugClearance?: [outward: number, sideways: number]
+  unplugClearance?: readonly [outward: number, sideways: number]
   fixedVia?: number[]
 }
 export type CableDefinition = Route & {
@@ -175,7 +176,8 @@ const basic: Record<string, Route> = {
       right
     ),
     via: [
-      [0.149, 0.483, -0.325],
+      [0.103, 0.515, -0.337],
+      [0.087, 0.506, -0.318],
       [0.113, 0.302, -0.311],
       [0.012, 0.141, -0.311],
       [-0.143, 0.161, -0.281],
@@ -198,7 +200,8 @@ const basic: Record<string, Route> = {
       "Object_19"
     ),
     via: [
-      [0.015, 0.221, -0.286],
+      [-0.022, 0.22, -0.257],
+      [0.013, 0.234, -0.238],
       [0.082, 0.267, -0.238],
       [0.165, 0.246, -0.238],
       [0.174, 0.208, -0.262],
@@ -221,9 +224,11 @@ const basic: Record<string, Route> = {
       "Object_17"
     ),
     via: [
-      [-0.065, 0.043, -0.17],
-      [0.099, 0.068, -0.198],
-      [0.138, 0.104, -0.22],
+      [-0.11, 0.048, -0.218],
+      [-0.115, 0.078, -0.242],
+      [-0.115, 0.111, -0.242],
+      [-0.091, 0.124, -0.24],
+      [0.072, 0.13, -0.232],
       [0.179, 0.17, -0.262],
     ],
     fixedVia: [1, 2],
@@ -237,7 +242,7 @@ const basic: Record<string, Route> = {
       modular,
       front
     ),
-    unplugClearance: [0.0015, 0.016],
+    unplugClearance: [0.0007, 0.017],
     to: face(
       "gpu",
       "RX 580 8-pin power socket",
@@ -252,7 +257,8 @@ const basic: Record<string, Route> = {
       [-0.092, 0.112, -0.226],
       [-0.06, 0.163, -0.25],
       [-0.06, 0.221, -0.301],
-      [-0.076, 0.242, -0.311],
+      [-0.076, 0.245, -0.306],
+      [-0.087, 0.2475, -0.307],
     ],
     fixedVia: [1, 2],
   },
@@ -383,13 +389,16 @@ const advanced: Record<string, Route> = {
       front
     ),
     via: [
-      [0.91, 4.57, 1.94],
-      [0.81, 3.48, 1.24],
-      [0.76, 2.65, 1.1],
+      [0.96, 4.72, 1.8],
+      [0.72, 4.615, 1.66],
+      [0.69, 3.48, 1.24],
+      [0.63, 2.65, 1.1],
       [0.58, 1.67, 0.88],
     ],
   },
   sataData: {
+    // The drive bay is directly in front of this side-facing SATA stack.
+    sourcePark: [-0.065, 0, 0.018],
     from: face(
       "motherboard",
       "SATA port 1",
@@ -405,6 +414,8 @@ const advanced: Record<string, Route> = {
       "Object_19"
     ),
     via: [
+      [0.746, 1.795, 0.701],
+      [0.707, 1.795, 0.71],
       [0.61, 1.84, 1.02],
       [0.64, 1.93, 1.95],
       [0.68, 1.95, 2.35],
@@ -428,9 +439,10 @@ const advanced: Record<string, Route> = {
       "Object_17"
     ),
     via: [
-      [0.4, 0.83, 0.35],
-      [0.62, 1.06, 1.53],
-      [0.66, 1.32, 1.68],
+      [-0.31, 0.83, -0.07],
+      [0.17, 1.08, 0.16],
+      [0.17, 1.42, 0.16],
+      [0.52, 1.47, 1.52],
       [0.68, 1.44, 2.32],
       [0.85, 1.56, 2.37],
     ],
@@ -476,9 +488,10 @@ const advanced: Record<string, Route> = {
       front
     ),
     via: [
-      [0.89, 4.52, 1.52],
-      [0.87, 3.2, 1.4],
-      [0.78, 2.53, 1.15],
+      [0.93, 4.72, 1.51],
+      [0.72, 4.61, 1.48],
+      [0.67, 3.2, 1.38],
+      [0.63, 2.53, 1.15],
       [0.46, 1.46, 0.65],
       [0.52, 1.37, -0.32],
     ],
@@ -501,11 +514,12 @@ const advanced: Record<string, Route> = {
       front
     ),
     via: [
-      [0.91, 4.52, 1.72],
-      [0.9, 3.33, 1.56],
-      [0.85, 2.54, 1.47],
-      [0.55, 1.37, 0.69],
-      [0.52, 1.34, -0.97],
+      [0.94, 4.74, 1.34],
+      [0.73, 4.62, 1.36],
+      [0.64, 3.33, 1.29],
+      [0.6, 2.54, 1.17],
+      [0.52, 1.51, 0.69],
+      [0.5, 1.42, -0.97],
     ],
   },
 }
@@ -570,7 +584,8 @@ for (const [index, y] of [0.62, 1.93, 3.24].entries()) {
       [-0.73, y, 2.21],
       [-0.72, [1.12, 2.04, 3.56][index], 1.74],
       [-0.13, [1.55, 2.48, 4.48][index], 1.31],
-      [0.49, 1.3 - index * 0.04, boardZ + 0.23],
+      [0.3, 1.66, 0.78],
+      [0.49, 1.415, boardZ + 0.23],
     ],
   }
 }
@@ -613,7 +628,7 @@ const inventory = [
     id: "sataData",
     label: "HDD SATA data",
     connector: "sataData",
-    radius: 0.0038,
+    radius: 0.0022,
     color: 0x94514b,
     required: true,
     unplugClearance: [0.0035, 0],
@@ -622,7 +637,7 @@ const inventory = [
     id: "sataPower",
     label: "HDD SATA power",
     connector: "sataPower",
-    radius: 0.0047,
+    radius: 0.0034,
     color: 0x55515a,
     required: true,
     unplugClearance: [0.0035, 0],
@@ -679,7 +694,7 @@ const inventory = [
     color: 0x6e6175,
     required: false,
   },
-] as const satisfies readonly Omit<CableDefinition, keyof Route>[]
+] as const satisfies readonly Omit<CableDefinition, "from" | "to" | "via">[]
 
 export const cables: Record<BuildId, CableDefinition[]> = {
   basic: inventory.flatMap((cable) =>

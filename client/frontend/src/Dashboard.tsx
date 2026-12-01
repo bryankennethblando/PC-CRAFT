@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   Clock,
   Cpu,
+  Flame,
   Pencil,
   ShieldCheck,
   Target,
@@ -21,6 +22,7 @@ import {
   type Progress,
   type User,
   useResource,
+  workspaceSaved,
 } from "./api"
 import { Heading, LinkButton, Meter, Status } from "./ui"
 
@@ -60,6 +62,19 @@ export function Dashboard({
   const attempts = useResource<Attempt[]>("/quizzes/attempts", true)
   const assembly = useResource<Lab[]>("/simulation/attempts", true)
   const troubleshooting = useResource<Lab[]>("/troubleshooting/attempts", true)
+  const { reload: reloadProgress } = progress
+  const { reload: reloadAssembly } = assembly
+  const { reload: reloadTroubleshooting } = troubleshooting
+  useEffect(() => {
+    // A save may finish after the learner has already opened the dashboard.
+    const refresh = () => {
+      reloadProgress()
+      reloadAssembly()
+      reloadTroubleshooting()
+    }
+    window.addEventListener(workspaceSaved, refresh)
+    return () => window.removeEventListener(workspaceSaved, refresh)
+  }, [reloadProgress, reloadAssembly, reloadTroubleshooting])
 
   const moduleStats = modules.data?.map((module) => {
     const rows =
@@ -110,6 +125,7 @@ export function Dashboard({
     (troubleshooting.data?.filter((lab) => lab.status === "completed").length ??
       0)
   const next = progress.data?.next_lesson
+  const streak = progress.data?.streak_days
   const nextModule = moduleStats?.find(
     (module) => module.module_id === next?.module_id
   )
@@ -453,6 +469,28 @@ export function Dashboard({
                 <small>See your progress and send feedback.</small>
               </span>
             </a>
+          </section>
+          <section className="panel overview-metric">
+            <div className="feature-top">
+              <h2>Learning streak</h2>
+              <Flame aria-hidden="true" />
+            </div>
+            {streak === undefined ? (
+              <p>
+                {progress.error ? "Streak unavailable." : "Loading streak…"}
+              </p>
+            ) : (
+              <>
+                <strong>
+                  {streak} {streak === 1 ? "day" : "days"}
+                </strong>
+                <small>
+                  {streak
+                    ? "Current streak · Calendar days in UTC"
+                    : "Complete a lesson, quiz, or lab to start your streak."}
+                </small>
+              </>
+            )}
           </section>
           <section
             className="navy-panel overview-goals"

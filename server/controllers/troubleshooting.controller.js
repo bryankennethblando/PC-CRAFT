@@ -2,7 +2,7 @@ import { one, transaction } from '../config/db.js';
 import { conflict, invalid, requireRow } from '../http.js';
 
 export const scenarioFields = 'scenario_id, name, scenario_type, description, difficulty';
-const attemptFields = 'attempt_id, scenario_id, status, score, started_at, completed_at';
+const attemptFields = 'attempt_id, scenario_id, status, score, started_at, completed_at, workspace_key';
 export const attemptList = `SELECT ${attemptFields} FROM troubleshooting_attempts
   WHERE user_id = ? ORDER BY started_at DESC, attempt_id DESC`;
 const owned = (db, user, id, lock = '') => one(db,
@@ -46,6 +46,7 @@ export async function attemptDetail(req, { params }) {
 export async function respond(req, { params, body }) {
   return { data: await transaction(req.db, async db => {
     const attempt = requireRow(await owned(db, req.user.user_id, params.id, 'FOR UPDATE'));
+    if (attempt.workspace_key) conflict('Save this attempt from its lab workspace.');
     if (attempt.status !== 'in_progress') conflict('Attempt is closed.');
     const [pending] = await db.execute(`
       SELECT step_id, expected_action, feedback_correct, feedback_incorrect, configuration_json FROM scenario_steps s
@@ -80,6 +81,7 @@ export async function respond(req, { params, body }) {
 export async function abandon(req, { params }) {
   return { data: await transaction(req.db, async db => {
     const attempt = requireRow(await owned(db, req.user.user_id, params.id, 'FOR UPDATE'));
+    if (attempt.workspace_key) conflict('Restart this attempt from its lab workspace.');
     if (attempt.status !== 'in_progress') conflict('Attempt is closed.');
     await db.execute("UPDATE troubleshooting_attempts SET status = 'abandoned' WHERE attempt_id = ?", [params.id]);
     return owned(db, req.user.user_id, params.id);

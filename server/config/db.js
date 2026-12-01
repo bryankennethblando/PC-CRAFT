@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { parseEnv } from 'node:util';
 import mysql from 'mysql2/promise';
 
@@ -25,10 +26,14 @@ export function loadConfig(file = new URL('../../.env', import.meta.url)) {
   if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== env.FRONTEND_ORIGIN) {
     throw new Error('Set FRONTEND_ORIGIN to an HTTP(S) origin with no trailing slash in .env');
   }
+  if (env.TRUST_PROXY_IP && !isIP(env.TRUST_PROXY_IP)) {
+    throw new Error('TRUST_PROXY_IP must be a single IP address.');
+  }
   return {
     host: env.HOST || '127.0.0.1',
     port: port('PORT'),
     origin: origin.origin,
+    trustProxyIp: env.TRUST_PROXY_IP,
     database: {
       host: env.DB_HOST, port: port('DB_PORT'), user: env.DB_USER,
       password: env.DB_PASSWORD, database: env.DB_NAME,

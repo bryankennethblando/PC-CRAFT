@@ -223,6 +223,7 @@ export default function App() {
         <AssemblyLab
           key={page + ":" + (user?.user_id ?? "guest")}
           userId={user?.user_id ?? "guest"}
+          persist={user?.role === "learner"}
           troubleshooting={page === "troubleshooting"}
         />
       </Suspense>

@@ -114,8 +114,8 @@ verifies drive detection and startup. The other three guided cases use Basic.
 Only TS-002 and TS-003 include the procedural monitor on the right and its
 single HDMI lead. The unrelated Ethernet lead and router are hidden in these
 two cases. In TS-003, the cable trace in the evidence log follows the current
-HDMI connection. The rear video ports use virtual jacks aligned to the
-Basic model's I/O and expansion bracket.
+HDMI connection. The HDMI plug lines up with the Basic model's motherboard HDMI socket
+and the graphics card's rear bracket.
 
 Run the available tests to collect evidence, choose a diagnosis, apply a fix,
 and verify that the symptom is gone. The four guided cases keep evidence and
@@ -159,19 +159,17 @@ anchor axes and node labels. Edit each `point`, `outward`, and `widthAxis` in
 `src/simulation/cableConfig.ts` in installed scene coordinates. The cable
 manager converts those poses to local offsets on the named node or owning
 part. `via` defines the curve waypoints and `fixedVia` keeps shroud crossings
-in place while parts move. `unplugClearance` adjusts where an unplugged end
-rests. Radius and connector dimensions use Basic scene units, scaled by case
+in place while parts move. `unplugClearance` sets the destination plug
+clearance. `sourcePark` moves the Advanced SATA source sideways into the
+space beside the drive bay. Radius and connector dimensions use Basic scene units, scaled by case
 height. The routes were checked from the open side and
 rear, including the shroud openings. Virtual faces and combined meshes still
 need board-specific calibration for physical connector fit. Drag routes
 interpolate and do not solve collisions with other hardware.
 
-The existing `/api/simulation/attempts` version 1 accepts case, motherboard,
-CPU, and one memory entry. Saving these procedures to accounts requires a
-versioned contract for build ID, both DIMMs, cooler, PSU, drives, GPU, target
-IDs, and step progress. Until then, the client restores progress from
-`sessionStorage` for the current user, build, and procedure. Account dashboards
-continue to report server-backed attempts.
+Signed-in learners can reopen a build, procedure, or troubleshooting case to
+resume saved progress on another device. A workspace with no server save can
+import progress from the current tab. Guest progress stays in the browser tab.
 
 Run the rule checks from the frontend directory:
 

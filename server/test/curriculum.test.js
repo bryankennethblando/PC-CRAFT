@@ -11,7 +11,8 @@ test('maps the curriculum to source-keyed lessons and distinct graded quizzes', 
   assert.equal(new Set(allKeys).size, 37);
   assert.deepEqual(modules.map(module => module.lessons.length), [3, 4, 5, 4, 4, 5]);
   assert.equal(lessons.filter(lesson => lesson.learning_objective).length, 20);
-  assert(lessons.every(lesson => lesson.reading_minutes >= 5 && lesson.reading_minutes <= 7));
+  assert(lessons.every(lesson => lesson.reading_minutes === 10));
+  assert(lessons.every(lesson => /\*\*Practice .*about [23] minutes\)/.test(lesson.content)));
   const practice = lessons.map(lesson => lesson.content.split('## Quick Self-Check\n')[1]);
   assert(practice.every(Boolean));
   assert.equal(practice.flatMap(section => [...section.matchAll(/^ +\* \*\*Answer\*\*/gm)]).length, 51);

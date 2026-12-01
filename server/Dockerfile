@@ -6,6 +6,7 @@ RUN npm ci --omit=dev
 
 COPY server/ ./
 COPY database/seeds/module.md database/seeds/curriculum-quizzes.json /app/database/seeds/
+COPY client/frontend/src/simulation/catalog.ts client/frontend/src/simulation/cableConfig.ts client/frontend/src/simulation/troubleshooting.ts /app/client/frontend/src/simulation/
 
 ENV NODE_ENV=production
 USER node

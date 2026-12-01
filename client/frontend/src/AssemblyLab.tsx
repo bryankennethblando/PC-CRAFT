@@ -19,7 +19,12 @@ import {
   Search,
 } from "lucide-react"
 import { Button } from "./components/ui/button"
-import { Heading } from "./ui"
+import { Heading, Status } from "./ui"
+import { useResource } from "./api"
+import {
+  useWorkspaceSave,
+  type WorkspaceSave,
+} from "./simulation/workspaceSave"
 import {
   builds,
   compatibility,
@@ -70,6 +75,7 @@ import {
   epsCompletionKey,
   guidedScenarios,
   guideKey,
+  restoreGuide,
   scenarioDisplay,
   startGuide,
   verifyEpsPost,
@@ -230,25 +236,73 @@ function update(
   }
 }
 
-function Workspace({
-  build,
-  mode,
-  userId,
-  leave,
-  troubleshooting,
-  scenario,
-}: {
+type WorkspaceProps = {
   build: Build
   mode: Mode
   userId: string
   leave: () => void
   troubleshooting: boolean
   scenario?: GuidedScenario
+  persist: boolean
+}
+
+function Workspace(props: WorkspaceProps) {
+  const { build, mode, troubleshooting, scenario, persist } = props
+  const key = troubleshooting
+    ? (scenario?.id ?? `TS-004-${build.id}`)
+    : `${build.id}-${mode}`
+  const path = persist
+    ? `/${troubleshooting ? "troubleshooting" : "simulation"}/attempts/workspace/${key}`
+    : null
+  const saved = useResource<WorkspaceSave | null>(path)
+  if (saved.loading || saved.error)
+    return (
+      <main id="main" tabIndex={-1} className="wrap workspace">
+        <Status
+          loading={saved.loading}
+          error={saved.error}
+          reload={saved.reload}
+        />
+        <Button variant="outline" onClick={props.leave}>
+          Back to labs
+        </Button>
+      </main>
+    )
+  return (
+    <Lab
+      {...props}
+      path={path}
+      saved={saved.data ?? null}
+      reload={saved.reload}
+    />
+  )
+}
+
+function Lab({
+  build,
+  mode,
+  userId,
+  leave,
+  troubleshooting,
+  scenario,
+  path,
+  saved,
+  reload,
+}: WorkspaceProps & {
+  path: string | null
+  saved: WorkspaceSave | null
+  reload: () => void
 }) {
   const storageKey = `pc-craft.lab.v1.${userId}.${build.id}.${mode}`
   const epsCase = troubleshooting && !scenario
+  const savedState = saved?.state
+  const [generation, setGeneration] = useState(0)
   const [checked, setChecked] = useState(() => ({
-    power: epsCase && readEpsCompletion(userId, build.id),
+    power:
+      epsCase &&
+      (savedState && "verified" in savedState
+        ? savedState.verified
+        : readEpsCompletion(userId, build.id)),
     ethernet: false,
   }))
   const [attempt, dispatch] = useReducer(
@@ -258,6 +312,16 @@ function Workspace({
     (key) => {
       if (scenario)
         return { ...start(build, mode, 0, false), selected: scenario.part }
+      if (savedState && "wiring" in savedState)
+        return {
+          ...start(
+            build,
+            mode,
+            "count" in savedState ? savedState.count : 0,
+            troubleshooting
+          ),
+          wiring: savedState.wiring,
+        }
       const state = restore(build, mode, key, troubleshooting)
       if (epsCase && checked.power) state.wiring.eps = seated
       return state
@@ -275,7 +339,11 @@ function Workspace({
   } = attempt
   const required = troubleshooting ? undefined : stepAt(build, mode, count)
   const [guide, setGuide] = useState(() =>
-    scenario ? readGuide(userId, scenario) : startGuide()
+    scenario
+      ? savedState && "guide" in savedState
+        ? restoreGuide(scenario, savedState.guide)
+        : readGuide(userId, scenario)
+      : startGuide()
   )
   const coolingCase = scenario?.id === "TS-001"
   const [componentAction, setComponentAction] = useState<ComponentAction>()
@@ -312,6 +380,29 @@ function Workspace({
   )
   const post = verifyEpsPost(wiring)
   const postPassed = epsCase && checked.power && post.passed
+  const [importTabSave] = useState(() =>
+    Boolean(
+      path && !saved && (count > 0 || guide.stage !== "observe" || postPassed)
+    )
+  )
+  const progress = useWorkspaceSave(
+    path,
+    saved,
+    scenario
+      ? {
+          guide: {
+            stage: guide.stage,
+            evidence: guide.evidence,
+            displayPort: guide.displayPort,
+            coolerStep: guide.coolerStep,
+          },
+        }
+      : epsCase
+        ? { wiring, verified: postPassed }
+        : { count, wiring },
+    generation,
+    importTabSave
+  )
   const [search, setSearch] = useState("")
   const [loading, setLoading] = useState("Opening workspace…")
   const [error, setError] = useState("")
@@ -419,7 +510,7 @@ function Workspace({
     connectTarget,
   ])
   useEffect(() => {
-    if (!scenario) return
+    if (path || !scenario) return
     try {
       sessionStorage.setItem(
         guideKey(userId, scenario.id),
@@ -433,9 +524,9 @@ function Workspace({
     } catch {
       /* In-memory state remains usable. */
     }
-  }, [guide, scenario, userId])
+  }, [guide, path, scenario, userId])
   useEffect(() => {
-    if (!epsCase) return
+    if (path || !epsCase) return
     const key = epsCompletionKey(userId, build.id)
     try {
       if (postPassed) sessionStorage.setItem(key, "passed")
@@ -443,15 +534,15 @@ function Workspace({
     } catch {
       /* In-memory state remains usable. */
     }
-  }, [build.id, epsCase, postPassed, userId])
+  }, [build.id, epsCase, path, postPassed, userId])
   useEffect(() => {
-    if (troubleshooting) return
+    if (path || troubleshooting) return
     try {
       sessionStorage.setItem(storageKey, JSON.stringify({ count, wiring }))
     } catch {
       /* In-memory state remains usable. */
     }
-  }, [count, storageKey, troubleshooting, wiring])
+  }, [count, path, storageKey, troubleshooting, wiring])
   const selectPart = useCallback(
     (id: PartId) => {
       dispatch({ type: "select", id })
@@ -749,6 +840,25 @@ function Workspace({
           </Button>
         </div>
       </div>
+      {path && (
+        <div className="lab-toolbar" aria-live="polite">
+          <span>
+            {progress.error
+              ? `Progress could not be saved. ${progress.error}`
+              : progress.status || "Progress saves to your account."}
+          </span>
+          {progress.error && (
+            <div className="lab-tools">
+              <Button variant="outline" onClick={progress.retry}>
+                Retry save
+              </Button>
+              <Button variant="outline" onClick={reload}>
+                Reload saved attempt
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="lab-layout">
         <aside className="lab-palette" aria-label="Component inventory">
           <h2>
@@ -1161,6 +1271,7 @@ function Workspace({
                 window.confirm("Restart this procedure from step one?")
               ) {
                 dispatch({ type: "restart" })
+                setGeneration((value) => value + 1)
                 setComponentAction(undefined)
                 setPendingPart(undefined)
                 if (scenario) {
@@ -1195,15 +1306,23 @@ function Workspace({
 export default function AssemblyLab({
   userId,
   troubleshooting = false,
+  persist = false,
 }: {
   userId: string
   troubleshooting?: boolean
+  persist?: boolean
 }) {
   const [chosen, setChosen] = useState<BuildId | null>(null)
   const [mode, setMode] = useState<Mode>("assembly")
   const [scenarioId, setScenarioId] = useState<ScenarioId | null>(null)
   if (troubleshooting && !scenarioId)
-    return <ScenarioPicker userId={userId} choose={setScenarioId} />
+    return (
+      <ScenarioPicker
+        userId={userId}
+        choose={setScenarioId}
+        persist={persist}
+      />
+    )
   if (scenarioId && scenarioId !== "TS-004") {
     const scenario = guidedScenarios[scenarioId]
     return (
@@ -1212,6 +1331,7 @@ export default function AssemblyLab({
         build={builds[scenario.build]}
         mode="disassembly"
         troubleshooting
+        persist={persist}
         scenario={scenario}
         userId={userId}
         leave={() => setScenarioId(null)}
@@ -1224,6 +1344,7 @@ export default function AssemblyLab({
         build={builds[chosen]}
         mode={troubleshooting ? "disassembly" : mode}
         troubleshooting={troubleshooting}
+        persist={persist}
         userId={userId}
         leave={() => setChosen(null)}
       />
@@ -1293,12 +1414,12 @@ export default function AssemblyLab({
           </article>
         ))}
       </div>
-      {!troubleshooting && (
-        <p className="lab-local">
-          Progress stays in this browser tab. Reopen the same build and
-          procedure to continue.
-        </p>
-      )}
+      <p className="lab-local">
+        {persist
+          ? "Progress saves to your account."
+          : "Progress stays in this browser tab."}{" "}
+        Reopen the same build{!troubleshooting && " and procedure"} to continue.
+      </p>
     </main>
   )
 }

@@ -6,8 +6,12 @@ import test from 'node:test';
 import mysql from 'mysql2/promise';
 import { createPool, one } from '../config/db.js';
 import { importCurriculum, readCurriculum } from '../scripts/import-curriculum.js';
+import { refreshCurriculumLessons } from '../scripts/refresh-curriculum-lessons.js';
 import { createApp } from '../server.js';
 import { hashPassword } from '../controllers/auth.controller.js';
+import { builds } from '../../client/frontend/src/simulation/catalog.ts';
+import { initialWiring, seated } from '../../client/frontend/src/simulation/cableConfig.ts';
+import { advanceGuide, coolerSteps, guidedScenarios, startGuide } from '../../client/frontend/src/simulation/troubleshooting.ts';
 
 test('PC-CRAFT API against a fresh MySQL database', async t => {
   assert.match(process.env.TEST_DB_PORT ?? '', /^\d+$/, 'Set TEST_DB_PORT to an isolated MySQL instance.');
@@ -300,6 +304,78 @@ test('PC-CRAFT API against a fresh MySQL database', async t => {
   assert.equal((await get(troublePath, learner)).data.steps[0].feedback, 'Correct');
   assert.equal(response.attempt.score, '1.00');
 
+  await t.test('built-in lab work resumes and contributes to learner and admin progress', async () => {
+    const before = (await get('/admin/dashboard', admin)).data;
+    const secondSession = await login('learner');
+    async function save(path, revision, state, restart = false, token = learner) {
+      return (await put(path, token, { state, revision, restart })).data;
+    }
+    async function finish(path, partial, final) {
+      assert.equal((await get(path, other)).data, null);
+      const first = await save(path, 0, partial);
+      assert.equal(first.status, 'in_progress');
+      assert.deepEqual((await get(path, secondSession)).data, first);
+      assert.deepEqual(first.state, partial);
+      const last = await save(path, first.revision, final, false, secondSession);
+      assert.equal(last.id, first.id);
+      assert.equal(last.status, 'completed');
+      assert.deepEqual(await save(path, first.revision, final), last);
+      assert.deepEqual((await get(path, learner)).data, last);
+      assert.equal((await get(path, other)).data, null);
+      return last;
+    }
+
+    const assemblyWorkspace = '/simulation/attempts/workspace/basic-assembly';
+    const basicCount = builds.basic.order.length;
+    const finalAssembly = { count: basicCount, wiring: initialWiring('basic', true) };
+    const unwired = { count: basicCount, wiring: {} };
+    const lastAssembly = await finish(assemblyWorkspace, unwired, finalAssembly);
+    await put(assemblyWorkspace, learner, { state: unwired, revision: 0 }, 409);
+    const restarted = await save(assemblyWorkspace, lastAssembly.revision, { count: 0, wiring: {} }, true);
+    assert.equal(restarted.status, 'in_progress');
+    assert.notEqual(restarted.id, lastAssembly.id);
+    assert.equal((await get('/progress', learner)).data.resumable_assembly.assembly_attempt_id, restarted.id);
+    assert.equal((await get('/simulation/attempts/' + lastAssembly.id, learner)).data.status, 'completed');
+    await finish('/simulation/attempts/workspace/advanced-disassembly',
+      { count: 1, wiring: initialWiring('advanced', true) },
+      { count: builds.advanced.order.length, wiring: {} });
+
+    for (const scenario of Object.values(guidedScenarios)) {
+      let guide = advanceGuide(scenario, startGuide(), { type: 'observe' });
+      for (const index of scenario.tests.keys()) {
+        guide = advanceGuide(scenario, guide, { type: 'test', index });
+      }
+      const snapshot = ({ stage, evidence, displayPort, coolerStep }) =>
+        JSON.parse(JSON.stringify({ guide: { stage, evidence, displayPort, coolerStep } }));
+      const diagnosis = snapshot(guide);
+      const choose = type => {
+        guide = advanceGuide(scenario, guide, { type, index: scenario.choices[type].findIndex(choice => choice.correct) });
+      };
+      choose('diagnose');
+      if (scenario.id === 'TS-001') {
+        for (const { id: step } of coolerSteps) guide = advanceGuide(scenario, guide, { type: 'cooler', step });
+      } else choose('fix');
+      choose('verify');
+      await finish('/troubleshooting/attempts/workspace/' + scenario.id, diagnosis, snapshot(guide));
+    }
+    for (const build of ['basic', 'advanced']) {
+      const path = '/troubleshooting/attempts/workspace/TS-004-' + build;
+      const wiring = initialWiring(build, true, true);
+      await put(path, learner, { state: { wiring, verified: true }, revision: 0 }, 400);
+      await finish(path, { wiring, verified: false }, { wiring: { ...wiring, eps: seated }, verified: true });
+    }
+
+    const assemblyProgress = (await get('/simulation/attempts', learner)).data;
+    assert.deepEqual(assemblyProgress.filter(row => row.workspace_key && row.status === 'completed')
+      .map(row => row.mode).sort(), ['assembly', 'disassembly']);
+    const troubleProgress = (await get('/troubleshooting/attempts', learner)).data;
+    assert.equal(troubleProgress.filter(row => row.workspace_key && row.status === 'completed').length, 6);
+    const after = (await get('/admin/dashboard', admin)).data;
+    assert.equal(Number(after.completed_assembly_attempts) - Number(before.completed_assembly_attempts), 2);
+    assert.equal(Number(after.completed_troubleshooting_attempts) - Number(before.completed_troubleshooting_attempts), 6);
+    await post('/auth/logout', secondSession, undefined, 200);
+  });
+
   const item = (await post('/feedback', learner, { category: 'lesson', message: 'A test comment.', rating: 4 })).data;
   await patch(`/admin/feedback/${item.feedback_id}`, admin, { status: 'resolved' }, 403);
   const reviewed = (await patch(`/admin/feedback/${item.feedback_id}`, superAdmin, { status: 'resolved' })).data;
@@ -316,10 +392,43 @@ test('PC-CRAFT API against a fresh MySQL database', async t => {
   await put(importedPath, admin, { title: 'Admin-edited lesson', content: 'New body.' });
   assert.deepEqual(await importCurriculum(pool, adminUser.user_id, curriculum),
     { modules: 0, lessons: 0, quizzes: 0, questions: 0, choices: 0 });
+  const refresh = await refreshCurriculumLessons(pool);
+  assert.equal(refresh.updated, 0);
+  assert.equal(refresh.skipped.length, 25);
   const kept = (await get(importedPath, admin)).data;
   assert.equal(kept.content, 'New body.');
   assert.equal(kept.status, 'draft');
   await get(`/modules/lessons/${importedLesson.lesson_id}`, learner, 404);
+
+  await t.test('counts only consecutive UTC completion days for the signed-in learner', async () => {
+    const streak = async (token = learner) => (await get('/progress', token)).data.streak_days;
+    const sources = [
+      ['lesson_progress', 'completed_at'],
+      ['quiz_attempts', 'submitted_at'],
+      ['assembly_attempts', 'completed_at'],
+      ['troubleshooting_attempts', 'completed_at'],
+    ];
+    async function dateActivity(ages) {
+      for (const [index, [table, column]] of sources.entries()) {
+        const day = 'UTC_DATE() - INTERVAL ? DAY';
+        await pool.execute(`UPDATE ${table} SET started_at = ${day}, ${column} = ${day}
+          WHERE user_id = ? AND ${column} IS NOT NULL`, [ages[index], ages[index], learnerUser.user_id]);
+      }
+    }
+
+    await dateActivity([0, 0, 0, 0]);
+    assert.equal(await streak(), 1);
+    await dateActivity([0, 1, 2, 3]);
+    assert.equal(await streak(), 4);
+    assert.equal(await streak(other), 0);
+    await dateActivity([0, 1, 2, 4]);
+    assert.equal(await streak(), 3);
+    await dateActivity([1, 1, 2, 4]);
+    assert.equal(await streak(), 2);
+    await dateActivity([2, 2, 3, 5]);
+    assert.equal(await streak(), 0);
+    await get('/progress', admin, 403);
+  });
 
   await post('/auth/logout', learner, undefined, 200);
   await get('/auth/me', learner, 401);

@@ -33,6 +33,7 @@ export type Progress = {
   lesson_count: number
   completed_count: number
   completion_percent: number
+  streak_days: number
   next_lesson: Lesson | null
   resumable_assembly: {
     assembly_attempt_id: string
@@ -66,6 +67,7 @@ type Envelope<T> =
   | { ok: false; error: { code: string; message: string } }
 
 const tokenKey = "pc-craft-token"
+export const workspaceSaved = "pc-craft-workspace-saved"
 
 export function getToken() {
   return localStorage.getItem(tokenKey) ?? sessionStorage.getItem(tokenKey)

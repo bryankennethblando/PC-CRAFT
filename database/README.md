@@ -71,6 +71,7 @@ mysql -u root -p -e 'CREATE DATABASE pc_craft_db CHARACTER SET utf8mb4 COLLATE u
 mysql -u root -p pc_craft_db < database/migrations/001_initial.sql
 mysql -u root -p pc_craft_db < database/migrations/002_curriculum.sql
 mysql -u root -p pc_craft_db < database/migrations/003_privacy_consent.sql
+mysql -u root -p pc_craft_db < database/migrations/004_lab_workspaces.sql
 mysql -u root -p pc_craft_db -e 'SELECT * FROM schema_migrations;'
 ```
 
@@ -80,7 +81,9 @@ its version in `schema_migrations` after completing its schema changes.
 Do not use the mysql client's `--force`: it continues after failures. Reapplying
 fails rather than silently accepting incompatible existing tables.
 
-For a database with `001_initial` already recorded, apply only the new migration.
+For an existing database, apply only the migrations missing from `schema_migrations`.
+Apply `004_lab_workspaces` before updating the API. It preserves existing
+attempts and leaves their workspace fields empty.
 With Compose, copy the migration to the running container and source it from
 the MySQL client using an account with DDL privileges.
 
@@ -144,19 +147,28 @@ One transaction covers the import. Stable source keys let you run it again
 while preserving edits, publication status, and learner history. Change live
 content through the admin application.
 
-[module.md](seeds/module.md) is the original curriculum reference. Its module
+[module.md](seeds/module.md) is the curriculum source. Its module
 and lesson numbers supply the source keys and order. The importer moves reading
 time and objectives to fields and raises lesson section headings to Markdown
-level 2. All 25 lessons have a reading time. Module 06 supplies no explicit
-learning objectives for its five lessons. The 51 source self-check prompts and
-answers remain in the lessons as practice. [curriculum-quizzes.json](seeds/curriculum-quizzes.json)
+level 2. All 25 lessons are estimated at 10 minutes including practice. Module
+06 uses its existing lesson topics and lab targets in place of explicit objectives.
+The 51 in-lesson self-checks are separate from the graded questions.
+[curriculum-quizzes.json](seeds/curriculum-quizzes.json)
 holds the module summaries and distinct graded questions. The lab scenario and
 frontend specification sections stay in the reference file.
 
-Subject-matter review items in the source include the electrical-shock and
-chemical-splash first-aid wording in lesson 01.3, XMP/EXPO stability and BIOS
-idle temperatures in 04.1, loopback and ICMP diagnosis in 05.4, and
-model-specific motherboard LED colors and fault indications in 06.3.
+For a database seeded with the initial curriculum, apply the expanded lesson
+bodies and reading times with:
+
+```bash
+npm --prefix server run refresh:curriculum-lessons
+```
+
+With an updated Compose backend image, run
+`docker compose exec backend npm run refresh:curriculum-lessons`.
+The command updates lessons that still match the initial import and reports
+skipped source keys. Review edited lessons in the admin application if you
+want to merge the expansions manually.
 
 ## Tables and relationships
 

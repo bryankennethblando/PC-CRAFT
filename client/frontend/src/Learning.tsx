@@ -487,37 +487,107 @@ export function ProgressPage({ user }: { user: User }) {
         Review your account and lesson completion.
       </Heading>
       <div className="dashboard-grid">
-        <section className="panel stack">
-          <h2>Lesson progress</h2>
-          <Status {...progress} />
-          <Status {...lessons} />
-          {progress.data && (
-            <>
-              <p>
-                {progress.data.completed_count} of {progress.data.lesson_count}{" "}
-                lessons completed
-              </p>
-              <Meter
-                value={progress.data.completion_percent}
-                label="Lesson progress"
-              />
-            </>
-          )}
-          {lessons.data?.map((row) => (
-            <div className="list-row" key={row.lesson_id}>
-              <BookOpen aria-hidden="true" />
-              {row.available === false ? (
-                row.title
-              ) : (
-                <a href={`#/modules/${row.module_id}/${row.lesson_id}`}>
-                  {row.title}
-                </a>
-              )}
-              <span className="tag">{row.status.replaceAll("_", " ")}</span>
-            </div>
-          ))}
-          {lessons.data?.length === 0 && <p>No lessons to track yet.</p>}
-        </section>
+        <div className="stack">
+          <section className="panel stack">
+            <h2>Lesson progress</h2>
+            <Status {...progress} />
+            <Status {...lessons} />
+            {progress.data && (
+              <>
+                <p>
+                  {progress.data.completed_count} of{" "}
+                  {progress.data.lesson_count} lessons completed
+                </p>
+                <Meter
+                  value={progress.data.completion_percent}
+                  label="Lesson progress"
+                />
+              </>
+            )}
+            {lessons.data?.map((row) => (
+              <div className="list-row" key={row.lesson_id}>
+                <BookOpen aria-hidden="true" />
+                {row.available === false ? (
+                  row.title
+                ) : (
+                  <a href={`#/modules/${row.module_id}/${row.lesson_id}`}>
+                    {row.title}
+                  </a>
+                )}
+                <span className="tag">{row.status.replaceAll("_", " ")}</span>
+              </div>
+            ))}
+            {lessons.data?.length === 0 && <p>No lessons to track yet.</p>}
+          </section>
+          <section id="send-feedback" className="panel feedback-form">
+            <h2>Send feedback</h2>
+            <form
+              noValidate
+              onSubmit={send}
+              onChange={() => {
+                if (feedback.error || feedback.messageError || feedback.sent)
+                  setFeedback({})
+              }}
+            >
+              <fieldset disabled={feedback.pending} className="stack">
+                <div className="form-grid">
+                  <label>
+                    Category
+                    <select name="category">
+                      <option value="lesson">Lesson</option>
+                      <option value="quiz">Quiz</option>
+                      <option value="suggestion">Suggestion</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label>
+                    Rating
+                    <select name="rating">
+                      <option value="">No rating</option>
+                      {[1, 2, 3, 4, 5].map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Message
+                  <textarea
+                    name="message"
+                    maxLength={5000}
+                    required
+                    aria-invalid={feedback.messageError || undefined}
+                    aria-describedby={
+                      feedback.messageError
+                        ? "feedback-message-error"
+                        : undefined
+                    }
+                  />
+                </label>
+                {feedback.messageError && (
+                  <p
+                    id="feedback-message-error"
+                    className="notice error"
+                    role="alert"
+                  >
+                    Enter a feedback message.
+                  </p>
+                )}
+                <Status error={feedback.error} />
+                {feedback.sent && (
+                  <p role="status" className="notice positive">
+                    Feedback submitted.
+                  </p>
+                )}
+                <Button type="submit" disabled={feedback.pending}>
+                  {feedback.pending ? "Sending…" : "Send feedback"}
+                </Button>
+              </fieldset>
+            </form>
+          </section>
+        </div>
         <aside className="panel profile-card">
           <div className="avatar">
             {user.first_name[0]}
@@ -530,71 +600,6 @@ export function ProgressPage({ user }: { user: User }) {
           <span className="tag">Learner</span>
         </aside>
       </div>
-      <section id="send-feedback" className="panel feedback-form">
-        <h2>Send feedback</h2>
-        <form
-          onSubmit={send}
-          onChange={() => {
-            if (feedback.error || feedback.messageError || feedback.sent)
-              setFeedback({})
-          }}
-        >
-          <fieldset disabled={feedback.pending} className="stack">
-            <div className="form-grid">
-              <label>
-                Category
-                <select name="category">
-                  <option value="lesson">Lesson</option>
-                  <option value="quiz">Quiz</option>
-                  <option value="suggestion">Suggestion</option>
-                  <option value="other">Other</option>
-                </select>
-              </label>
-              <label>
-                Rating
-                <select name="rating">
-                  <option value="">No rating</option>
-                  {[1, 2, 3, 4, 5].map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label>
-              Message
-              <textarea
-                name="message"
-                maxLength={5000}
-                required
-                aria-invalid={feedback.messageError || undefined}
-                aria-describedby={
-                  feedback.messageError ? "feedback-message-error" : undefined
-                }
-              />
-            </label>
-            {feedback.messageError && (
-              <p
-                id="feedback-message-error"
-                className="notice error"
-                role="alert"
-              >
-                Enter a feedback message.
-              </p>
-            )}
-            <Status error={feedback.error} />
-            {feedback.sent && (
-              <p role="status" className="notice positive">
-                Feedback submitted.
-              </p>
-            )}
-            <Button type="submit" disabled={feedback.pending}>
-              {feedback.pending ? "Sending…" : "Send feedback"}
-            </Button>
-          </fieldset>
-        </form>
-      </section>
     </main>
   )
 }

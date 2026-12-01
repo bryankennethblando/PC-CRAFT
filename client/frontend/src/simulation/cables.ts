@@ -31,6 +31,7 @@ function anchorPose(
   const localWide = vector(anchor.widthAxis).transformDirection(inverse)
   return {
     authored,
+    part: anchor.part,
     name:
       anchor.label +
       " · " +
@@ -65,6 +66,7 @@ const plugSizes = {
   audio: [0.017, 0.008, 0.01],
 }
 const outputSize = [0.021, 0.012, 0.013]
+const sataBoardPlug = [0.015, 0.006, 0.0017]
 const fit = new T.Matrix4()
 function pose(group: T.Object3D, { point, outward, wide }: Pose) {
   const up = new T.Vector3().crossVectors(outward, wide).normalize()
@@ -203,7 +205,11 @@ export function createCableManager(
     const sourceMaterial = fixedPlugMaterial.clone()
     const start = plug(
       group,
-      from.part === "psu" ? outputSize : connector,
+      from.part === "psu"
+        ? outputSize
+        : definition.connector === "sataData"
+          ? sataBoardPlug
+          : connector,
       scale,
       sourceMaterial
     )
@@ -251,23 +257,13 @@ export function createCableManager(
       hitTargets: [pickWire, ...start.group.children, ...end.group.children],
       anchors: [source, target, ...(misplaced ? [misplaced] : [])],
       inspect() {
-        const a = source.read().point
-        const b = target.read()
-        return from.part === null
-          ? {
-              center: a.lerp(b.point, 0.55),
-              distance: height * 1.72,
-              outside: b.outward,
-            }
-          : {
-              center: start.group.position
-                .clone()
-                .lerp(end.group.position, 0.5),
-              distance: Math.max(
-                height * 0.57,
-                start.group.position.distanceTo(end.group.position) * 1.5
-              ),
-            }
+        const a = start.group.position,
+          b = end.group.position
+        return {
+          center: a.clone().lerp(b, from.part === null ? 0.55 : 0.5),
+          distance: Math.max(height * 0.57, a.distanceTo(b) * 1.5),
+          outside: from.part === null ? target.read().outward : undefined,
+        }
       },
       sync({ placed, selectedCable, wiring }: CableView) {
         const setting = wiring[definition.id] ?? unplugged
@@ -295,8 +291,11 @@ export function createCableManager(
         const b =
           setting.to === "reset" && misplaced ? misplaced.read() : seated
         if (looseSource) {
-          a.point.addScaledVector(a.outward, 0.023 * scale)
-          a.point.addScaledVector(a.wide, 0.009 * scale)
+          if (definition.sourcePark) a.point.add(vector(definition.sourcePark))
+          else {
+            a.point.addScaledVector(a.outward, 0.023 * scale)
+            a.point.addScaledVector(a.wide, 0.009 * scale)
+          }
         }
         if (looseTarget) {
           const [outward, sideways] = definition.unplugClearance ?? [
@@ -397,7 +396,7 @@ export function createCableManager(
         const anchor = selected?.anchors[i]
         axes.visible = Boolean(anchor)
         if (anchor) {
-          pose(axes, anchor.read())
+          pose(axes, anchor.read(!anchor.part || !!view.placed[anchor.part]))
           label.textContent = anchor.name
         }
       })

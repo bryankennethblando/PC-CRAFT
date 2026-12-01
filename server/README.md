@@ -6,6 +6,9 @@ FRONTEND_ORIGIN to the exact origin serving the client, such as
 http://localhost:3000. The API reads the repository's `.env` and gives process
 environment variables precedence. The listener defaults to `127.0.0.1`.
 Compose sets `HOST=0.0.0.0` inside the backend container so Nginx can reach it.
+Compose also sets `TRUST_PROXY_IP` to the frontend container's address. A
+custom deployment should set this only to the address of its reverse proxy
+and have that proxy replace incoming `X-Forwarded-For` with the client address.
 MySQL in Compose is normally reachable from the host on `127.0.0.1:3307`.
 
 ```bash
@@ -59,17 +62,19 @@ has a heartbeat from the past five minutes.
 | `POST /quizzes/:id/attempts` | Learner. Start an attempt. |
 | `GET /quizzes/attempts`, `GET /quizzes/attempts/:id` | Learner. Own attempts. Both include `quiz_title`. Detail includes `instructions` and questions, and includes graded `answers` with `correct_choice_id` after submission. |
 | `POST /quizzes/attempts/:id/submit` | Learner. Own attempt. Send `answers`, an array of `{ question_id, selected_choice_id }`. Omitted or null choices are unanswered. |
-| `GET /progress`, `GET /progress/lessons` | Learner. Own summary and lesson history. History marks hidden lessons `available: false` and omits their titles. |
+| `GET /progress`, `GET /progress/lessons` | Learner. Own summary and lesson history. Summary includes `streak_days`. History marks hidden lessons `available: false` and omits their titles. |
 | `PUT /progress/lessons/:id` | Learner. Send `status` as `in_progress` or `completed`. Completion persists. |
 | `GET /simulation/catalog` | Signed in. Supported slots, part IDs, and properties. |
 | `GET /simulation/attempts`, `GET /simulation/attempts/:id` | Learner. Own assembly or disassembly attempts. |
 | `POST /simulation/attempts` | Learner. Send `mode` as `assembly` or `disassembly`, optionally with `build_state`. |
 | `PUT /simulation/attempts/:id` | Learner. Own attempt. Send `build_state` and optional `status` as `in_progress`, `completed`, or `abandoned`. |
+| `GET /simulation/attempts/workspace/:key`, `PUT /simulation/attempts/workspace/:key` | Learner. Resume or save a built-in procedure by build and mode, for example `basic-assembly`. |
 | `GET /troubleshooting/scenarios`, `GET /troubleshooting/scenarios/:id` | Signed in. Published scenarios and step prompts. |
 | `POST /troubleshooting/scenarios/:id/attempts` | Learner. Start a scenario. |
 | `GET /troubleshooting/attempts`, `GET /troubleshooting/attempts/:id` | Learner. Own attempts and answered steps. |
 | `POST /troubleshooting/attempts/:id/responses` | Learner. Own attempt. Send the next step's `step_id` and `chosen_action`. Last response completes the attempt. |
 | `POST /troubleshooting/attempts/:id/abandon` | Learner. Close own attempt. |
+| `GET /troubleshooting/attempts/workspace/:key`, `PUT /troubleshooting/attempts/workspace/:key` | Learner. Resume or save a built-in case by key, for example `TS-001` or `TS-004-basic`. |
 | `POST /feedback` | Learner. Send `category`, `message`, and optional `rating` (1–5). |
 | `GET /admin/dashboard`, `GET /admin/users`, `GET /admin/users/:id/activity` | Admin or super admin. |
 | `GET /admin/:collection`, `GET /admin/:collection/:id` | Admin or super admin. Collections are `modules`, `lessons`, `quizzes`, and `scenarios`. |
@@ -81,6 +86,17 @@ Build state is `{ "version": 1, "parts": [{ "slot": "cpu", "part_id": "cpu-am5" 
 Each slot holds one catalog part. The server checks CPU socket, memory type, and
 board fit against the case. Assembly completion requires a complete compatible
 build. Disassembly completion requires empty slots.
+
+Workspace reads return the latest `{ id, status, revision, state }` or `null`.
+Save with `{ revision, state, restart? }`, using revision 0 for the first save.
+The API checks the snapshot for completion. A restart begins a new attempt,
+and stale saves return HTTP 409. Built-in attempts have a `workspace_key` in
+attempt lists. Built-in troubleshooting attempts use a null `scenario_id`.
+
+The learning streak counts one day per UTC date with a completed lesson,
+submitted quiz, completed assembly or disassembly, or completed troubleshooting
+attempt. The streak starts from today or yesterday and stops at the first
+missing day. It uses saved completion records.
 
 ## Content
 
